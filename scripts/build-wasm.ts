@@ -26,6 +26,7 @@ try {
       `-I${path.join(root, 'original-c-lib/stormlib')}`,
       '-Wl,--no-entry',
       '-Wl,--export=decode',
+      '-Wl,--export=encode',
       '-Wl,--export-memory',
       '-Wl,--initial-memory=131072',
       '-Wl,--max-memory=131072',
@@ -33,6 +34,7 @@ try {
       wasmPath,
       path.join(root, 'src/wasm/adapter.c'),
       path.join(root, 'original-c-lib/stormlib/explode.c'),
+      path.join(root, 'original-c-lib/stormlib/implode.c'),
     ],
     { cwd: root },
   )

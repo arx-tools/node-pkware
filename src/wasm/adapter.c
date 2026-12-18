@@ -3,6 +3,7 @@
 #include "pklib.h"
 
 static TDcmpStruct work;
+static TCmpStruct implodeWork;
 
 void *memcpy(void *destination, const void *source, size_t count) {
     unsigned char *to = (unsigned char *)destination;
@@ -37,4 +38,9 @@ extern void write_buffer(char *buffer, unsigned int *size, void *param);
 __attribute__((export_name("decode"))) unsigned int decode(void) {
     memset(&work, 0, sizeof(work));
     return explode(read_buffer, write_buffer, (char *)&work, 0);
+}
+
+__attribute__((export_name("encode"))) unsigned int encode(unsigned int compressionType, unsigned int dictionarySize) {
+    memset(&implodeWork, 0, sizeof(implodeWork));
+    return implode(read_buffer, write_buffer, (char *)&implodeWork, 0, &compressionType, &dictionarySize);
 }

@@ -143,9 +143,10 @@ The returned function has the `(chunk: Buffer, encoding: string, callback: funct
 ### Examples
 
 There are 3 APIs: "node-pkware/wasm", "node-pkware/simple" and "node-pkware/stream".
-The "wasm" API currently provides `explode` only; it has the same synchronous signature as the
-"simple" API and is faster for decompression.
-The "simple" api is recommended as it is much more performant compared to the "stream" api.
+The "wasm" API provides `explode` and `implode`, with `decompress` and `compress` aliases, and the same
+synchronous signatures as the "simple" API. It is faster for both decompression and compression.
+The "simple" API is recommended when a JavaScript-only implementation is needed; it is much more
+performant than the "stream" API.
 
 #### Compressing ArrayBuffer with the "simple" API (works in browser too)
 
@@ -182,8 +183,18 @@ const output = explode(compressedInput)
 ```js
 import { explode } from 'node-pkware/wasm'
 
-// the wasm entry point currently provides explode only, with the same signature as the simple API
+// same synchronous signature as the simple API
 const output = explode(compressedInput)
+```
+
+#### Compressing ArrayBuffer with the "wasm" API (works in browser too)
+
+```js
+import { implode } from 'node-pkware/wasm'
+
+const encoder = new TextEncoder()
+const input = encoder.encode('hello pkware!').buffer
+const output = implode(input, 'binary', 'large')
 ```
 
 #### Decompressing file with no offset into a file (node.js only)
@@ -286,7 +297,7 @@ The features behind the version: type stripping (22.18), the ES2025 iterator hel
 | `npm run typecheck` | type checks the sources, the scripts and the tests |
 | `npm test` | runs `scripts/run-tests.ts`: the tests with a custom reporter, plus a count guard which fails when no test ran |
 | `npm run build` | compiles the published `dist` and rewrites the `.ts` extensions of the declaration imports |
-| `npm run build:wasm` | compiles the C decoder to Wasm and regenerates `src/wasm/pkwareWasm.ts`; needs a clang with a wasm32 target |
+| `npm run build:wasm` | compiles the C codec to Wasm and regenerates `src/wasm/pkwareWasm.ts`; needs a clang with a wasm32 target |
 
 `npm run build:wasm` uses `clang` from the `PATH`; set `PKWARE_WASM_CLANG` to point to another compiler. The generated
 `src/wasm/pkwareWasm.ts` is checked in, so the normal build does not need a C compiler.
