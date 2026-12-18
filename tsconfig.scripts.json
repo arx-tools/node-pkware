@@ -5,5 +5,5 @@
     "incremental": false,
     "rootDir": "."
   },
-  "include": ["xo.config.ts"]
+  "include": ["xo.config.ts", "scripts/**/*.ts"]
 }

@@ -84,3 +84,14 @@ void describe('common/GrowingOutputBuffer', () => {
     }, RangeError)
   })
 })
+
+void describe('common/GrowingOutputBuffer appendBytes', () => {
+  void it('appends a byte array to the written data', () => {
+    const buffer = new GrowingOutputBuffer()
+
+    buffer.appendBytes(Uint8Array.from([0x61, 0x62]))
+    buffer.appendBytes(Uint8Array.from([0x63]))
+
+    assert.deepEqual(Buffer.from(buffer.getWrittenBytes()), Buffer.from('abc'))
+  })
+})

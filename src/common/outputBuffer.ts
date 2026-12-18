@@ -69,6 +69,24 @@ export class GrowingOutputBuffer implements OutputBuffer {
   }
 
   /**
+   * Appends the given bytes to the end of the written data.
+   *
+   * @param bytes The bytes to append.
+   */
+  appendBytes(bytes: Uint8Array): void {
+    if (bytes.length === 0) {
+      return
+    }
+
+    if (this.length + bytes.length > this.bytes.length) {
+      this.growToFit(bytes.length)
+    }
+
+    this.bytes.set(bytes, this.length)
+    this.length = this.length + bytes.length
+  }
+
+  /**
    * Appends bytes copied from the already written data, starting `distance` bytes before its end.
    *
    * @remarks

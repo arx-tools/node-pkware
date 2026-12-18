@@ -25,10 +25,15 @@
     "./simple": {
       "default": "./dist/simple/index.js",
       "types": "./dist/simple/index.d.ts"
+    },
+    "./wasm": {
+      "default": "./dist/wasm/index.js",
+      "types": "./dist/wasm/index.d.ts"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.src.json && arx-lib-rewrite-declaration-imports",
+    "build:wasm": "node scripts/build-wasm.ts",
     "build:watch": "nodemon --watch src --exec \"npm run build\" --ext ts",
     "lint": "rm -f xo.config.mjs && xo --ignore 'xo.config.mjs'",
     "lint:watch": "nodemon --watch src --watch tests --watch xo.config.ts --exec \"npm run lint\" --ext ts",

@@ -142,7 +142,9 @@ The returned function has the `(chunk: Buffer, encoding: string, callback: funct
 
 ### Examples
 
-There are 2 APIs: "node-pkware/simple" and "node-pkware/stream".
+There are 3 APIs: "node-pkware/wasm", "node-pkware/simple" and "node-pkware/stream".
+The "wasm" API currently provides `explode` only; it has the same synchronous signature as the
+"simple" API and is faster for decompression.
 The "simple" api is recommended as it is much more performant compared to the "stream" api.
 
 #### Compressing ArrayBuffer with the "simple" API (works in browser too)
@@ -172,6 +174,15 @@ const response = await fetch(
 const compressedInput = await response.arrayBuffer()
 
 // decompress it and get the result in an ArrayBuffer - all done synchronously
+const output = explode(compressedInput)
+```
+
+#### Decompressing ArrayBuffer with the "wasm" API (works in browser too)
+
+```js
+import { explode } from 'node-pkware/wasm'
+
+// the wasm entry point currently provides explode only, with the same signature as the simple API
 const output = explode(compressedInput)
 ```
 
@@ -275,6 +286,10 @@ The features behind the version: type stripping (22.18), the ES2025 iterator hel
 | `npm run typecheck` | type checks the sources, the scripts and the tests |
 | `npm test` | runs `scripts/run-tests.ts`: the tests with a custom reporter, plus a count guard which fails when no test ran |
 | `npm run build` | compiles the published `dist` and rewrites the `.ts` extensions of the declaration imports |
+| `npm run build:wasm` | compiles the C decoder to Wasm and regenerates `src/wasm/pkwareWasm.ts`; needs a clang with a wasm32 target |
+
+`npm run build:wasm` uses `clang` from the `PATH`; set `PKWARE_WASM_CLANG` to point to another compiler. The generated
+`src/wasm/pkwareWasm.ts` is checked in, so the normal build does not need a C compiler.
 
 The test files live in `pkware-test-files` next to this repository (see
 [Test files](#test-files)), the tests skip themselves when it is missing.
