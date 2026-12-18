@@ -1,9 +1,9 @@
 import { generateAsciiTables, generateDecodeTables } from '../common/decodeTables.ts'
 import { decodeDistance, decodeNextLiteral, parseHeader, wasteBits } from '../common/explode.ts'
 import { FixedInputBuffer } from '../common/inputBuffer.ts'
-import { DistBits, DistCode, EMPTY_BUFFER, LITERAL_END_STREAM, LenBits, LenCode } from '../constants.ts'
+import { GrowingOutputBuffer } from '../common/outputBuffer.ts'
+import { DistBits, DistCode, LITERAL_END_STREAM, LenBits, LenCode } from '../constants.ts'
 import { AbortedError, InvalidCompressionTypeError, InvalidDictionarySizeError } from '../errors.ts'
-import { concatArrayBuffersAndLengthedDatas, repeat, sliceArrayBufferAt, uint8ArrayToArray } from '../functions.ts'
 import type { CompressionType, DictionarySize } from '../types.ts'
 
 export class Explode {
@@ -55,9 +55,7 @@ export class Explode {
    */
   asciiTable2EB4: number[] = []
 
-  private outputBuffer: ArrayBuffer
-  private outputBufferView: Uint8Array
-  private outputBufferSize: number
+  private readonly outputBuffer: GrowingOutputBuffer
   private needMoreInput: boolean
 
   constructor(input: ArrayBufferLike | Uint8Array) {
@@ -69,15 +67,12 @@ export class Explode {
 
     this.inputBuffer = new FixedInputBuffer(input)
 
-    this.outputBuffer = EMPTY_BUFFER
-    this.outputBufferView = new Uint8Array(this.outputBuffer)
-    this.outputBufferSize = 0
+    this.outputBuffer = new GrowingOutputBuffer(this.inputBuffer.size() * 2)
 
     this.compressionType = 'unknown'
     this.dictionarySize = 'unknown'
     this.dictionarySizeMask = 0
     this.dictionarySizeBits = 0
-    this.setupAsciiTables()
 
     this.processInput()
 
@@ -87,7 +82,7 @@ export class Explode {
   }
 
   getResult(): ArrayBuffer {
-    return this.outputBuffer.slice(0, this.outputBufferSize)
+    return this.outputBuffer.getWrittenBytes().buffer as ArrayBuffer
   }
 
   /**
@@ -145,98 +140,25 @@ export class Explode {
 
     this.needMoreInput = false
 
-    const additions: Array<ArrayBufferLike | { data: number[]; byteLength: number }> = []
-    let additionsByteSum = 0
-    const finalizedChunks: ArrayBufferLike[] = []
-    const blockSizeInBytes = 0x10_00
-
     try {
       let nextLiteral = this.decodeNextLiteral()
 
       while (nextLiteral !== LITERAL_END_STREAM) {
-        // we have a character literal here
         if (nextLiteral < 0x1_00) {
-          additions.push({ data: [nextLiteral], byteLength: 1 })
-          additionsByteSum = additionsByteSum + 1
+          this.outputBuffer.appendByte(nextLiteral)
           nextLiteral = this.decodeNextLiteral()
           continue
         }
 
-        // we have some bytes to copy from earlier bytes, which is referred to as the "repetition":
-        // nextLiteral holds information on both how far back the start of the repetition is
-        // and the info on how long the repetition is
-
         const repeatLength = nextLiteral - 0xfe
-        const minusDistance = this.decodeDistance(repeatLength)
+        const distance = this.decodeDistance(repeatLength)
 
-        // dump the beginning of the output buffer if outputBuffer and the additions exceed 2 blocks
-        if (this.outputBufferSize + additionsByteSum > blockSizeInBytes * 2) {
-          this.outputBufferSize = this.outputBufferSize + additionsByteSum
-          this.outputBuffer = concatArrayBuffersAndLengthedDatas(
-            [this.outputBuffer, ...additions],
-            this.outputBufferSize,
-          )
-          this.outputBufferView = new Uint8Array(this.outputBuffer)
-          additions.length = 0
-          additionsByteSum = 0
-
-          const [a, b] = sliceArrayBufferAt(this.outputBuffer, blockSizeInBytes)
-          finalizedChunks.push(a)
-          this.outputBuffer = b
-          this.outputBufferView = new Uint8Array(this.outputBuffer)
-          this.outputBufferSize = this.outputBufferSize - blockSizeInBytes
-        }
-
-        const start = this.outputBufferSize + additionsByteSum - minusDistance
-
-        // only add the additions if the "repetition" bleeds into the bytes of "additions"
-        if (this.outputBufferSize < start + repeatLength) {
-          this.outputBufferSize = this.outputBufferSize + additionsByteSum
-          this.outputBuffer = concatArrayBuffersAndLengthedDatas(
-            [this.outputBuffer, ...additions],
-            this.outputBufferSize,
-          )
-          this.outputBufferView = new Uint8Array(this.outputBuffer)
-          additions.length = 0
-          additionsByteSum = 0
-        }
-
-        const availableDataLength = Math.min(start + repeatLength, this.outputBufferSize) - start
-
-        const availableData: { data: number[]; byteLength: number } = {
-          data: uint8ArrayToArray(this.outputBufferView, start, availableDataLength),
-          byteLength: availableDataLength,
-        }
-
-        if (repeatLength > minusDistance) {
-          const repeats = Math.ceil(repeatLength / availableData.byteLength)
-          const multipliedData = repeat(availableData, repeats)
-
-          const addition = concatArrayBuffersAndLengthedDatas(multipliedData, repeatLength * repeats).slice(
-            0,
-            repeatLength,
-          )
-
-          additions.push(addition)
-          additionsByteSum = additionsByteSum + repeatLength
-        } else {
-          additions.push(availableData)
-          additionsByteSum = additionsByteSum + availableData.byteLength
-        }
-
+        this.outputBuffer.appendRepetition(distance, repeatLength)
         nextLiteral = this.decodeNextLiteral()
       }
     } catch {
       this.needMoreInput = true
     }
-
-    const finalizedChunksSize = finalizedChunks.length * blockSizeInBytes
-    this.outputBufferSize = finalizedChunksSize + this.outputBufferSize + additionsByteSum
-    this.outputBuffer = concatArrayBuffersAndLengthedDatas(
-      [...finalizedChunks, this.outputBuffer, ...additions],
-      this.outputBufferSize,
-    )
-    this.outputBufferView = new Uint8Array(this.outputBuffer)
   }
 
   /**

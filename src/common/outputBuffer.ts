@@ -29,8 +29,8 @@ export type OutputBuffer = {
 const MINIMUM_OUTPUT_SIZE_IN_BYTES = 0x1_00
 
 /**
- * An output buffer that grows as the encoder writes into it, which is what the simple api needs: it has
- * no chunks, only one growing buffer and the result at the end.
+ * An output buffer that grows as bytes are written into it. The simple api has no chunks, only one
+ * growing buffer and the result at the end.
  */
 export class GrowingOutputBuffer implements OutputBuffer {
   private bytes: Uint8Array
@@ -61,14 +61,43 @@ export class GrowingOutputBuffer implements OutputBuffer {
 
   appendByte(value: number): void {
     if (this.length === this.bytes.length) {
-      const grown = new Uint8Array(Math.max(this.bytes.length * 2, MINIMUM_OUTPUT_SIZE_IN_BYTES))
-
-      grown.set(this.bytes)
-      this.bytes = grown
+      this.growToFit(1)
     }
 
     this.bytes[this.length] = value
     this.length = this.length + 1
+  }
+
+  /**
+   * Appends bytes copied from the already written data, starting `distance` bytes before its end.
+   *
+   * @remarks
+   * The source is repeated when `numberOfBytes` is longer than `distance`, which is how the decoder
+   * writes an overlapping repetition.
+   *
+   * @param distance The distance of the repetition, counted from the end of the written data.
+   * @param numberOfBytes The number of bytes to append.
+   * @throws `RangeError` when the distance is not within the written bytes.
+   */
+  appendRepetition(distance: number, numberOfBytes: number): void {
+    if (numberOfBytes <= 0) {
+      return
+    }
+
+    if (distance <= 0 || distance > this.length) {
+      throw new RangeError('The repetition distance is outside the written bytes.')
+    }
+
+    if (this.length + numberOfBytes > this.bytes.length) {
+      this.growToFit(numberOfBytes)
+    }
+
+    const destination = this.length
+    for (let index = 0; index < numberOfBytes; index++) {
+      this.bytes[destination + index] = this.bytes[destination + index - distance]
+    }
+
+    this.length = this.length + numberOfBytes
   }
 
   /**
@@ -92,5 +121,26 @@ export class GrowingOutputBuffer implements OutputBuffer {
     }
 
     return offset
+  }
+
+  /**
+   * Makes sure the buffer can hold the already written bytes and the additional bytes.
+   *
+   * @param numberOfAdditionalBytes The number of bytes to append after the written data.
+   */
+  private growToFit(numberOfAdditionalBytes: number): void {
+    const requiredSize = this.length + numberOfAdditionalBytes
+    if (requiredSize <= this.bytes.length) {
+      return
+    }
+
+    let grownSize = Math.max(this.bytes.length * 2, MINIMUM_OUTPUT_SIZE_IN_BYTES)
+    while (grownSize < requiredSize) {
+      grownSize = grownSize * 2
+    }
+
+    const grown = new Uint8Array(grownSize)
+    grown.set(this.bytes)
+    this.bytes = grown
   }
 }
