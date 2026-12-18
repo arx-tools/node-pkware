@@ -9,19 +9,55 @@ import type { InputBuffer } from './inputBuffer.ts'
  * satisfy it, so the algorithms below run on the same state as the surrounding class.
  */
 export type ExplodeContext = {
+  /**
+   * The bits that were read from the stream, consumed from the lower bits.
+   */
   bitBuffer: number
+  /**
+   * The number of the buffered bits that are not consumed yet.
+   */
   extraBits: number
   inputBuffer: InputBuffer
   compressionType: CompressionType | 'unknown'
   dictionarySize: DictionarySize | 'unknown'
+  /**
+   * The number of the bits that describe the low part of a repetition distance.
+   */
   dictionarySizeBits: number
+  /**
+   * The mask of the bits that describe the low part of a repetition distance.
+   */
   dictionarySizeMask: number
+  /**
+   * The decoder table which maps an 8-bit prefix to a repetition length class.
+   */
   lengthCodes: number[]
+  /**
+   * The decoder table which maps an 8-bit prefix to a repetition distance class.
+   */
   distPosCodes: number[]
+  /**
+   * The number of bits in the ASCII literal character code for every literal byte.
+   */
   chBitsAsc: number[]
+  /**
+   * StormLib's ASCII literal table for codes that fit in the first eight bits. A value of 0xff
+   * marks a character that needs one of the escape tables.
+   */
   asciiTable2C34: number[]
+  /**
+   * StormLib's ASCII literal table for an escaped character whose marker was not followed by six
+   * zero bits.
+   */
   asciiTable2D34: number[]
+  /**
+   * StormLib's ASCII literal table for an escaped character whose marker was followed by six zero
+   * bits.
+   */
   asciiTable2E34: number[]
+  /**
+   * StormLib's ASCII literal table for a literal whose first byte was zero.
+   */
   asciiTable2EB4: number[]
 }
 
@@ -121,6 +157,9 @@ export function parseHeader(context: ExplodeContext): boolean {
 /**
  * Skips the given number of bits of the input.
  *
+ * The name follows StormLib: the bits of a code that was already resolved by a lookup are discarded
+ * without being returned.
+ *
  * @param context The state of the decoder, the function reads and updates it.
  * @param numberOfBits The number of the bits to skip.
  * @throws `AbortedError` when there isn't enough data to be wasted.
@@ -156,6 +195,8 @@ export function decodeNextLiteral(context: ExplodeContext): number {
   wasteBits(context, 1)
 
   if (lastBit !== 0) {
+    // The 8-bit prefix selects the repetition length class; the class code and its extra length
+    // bits are consumed separately.
     let lengthCode = context.lengthCodes[getLowestNBitsOf(context.bitBuffer, 8)]
 
     wasteBits(context, LenBits[lengthCode])
@@ -219,6 +260,7 @@ export function decodeNextLiteral(context: ExplodeContext): number {
  * @throws `AbortedError` when the input ends in the middle of the distance.
  */
 export function decodeDistance(context: ExplodeContext, repeatLength: number): number {
+  // The high six bits of the distance are encoded as a distance class.
   const distPosCode = context.distPosCodes[getLowestNBitsOf(context.bitBuffer, 8)]
   const distPosBits = DistBits[distPosCode]
 

@@ -28,11 +28,14 @@ export function getSizeOfMatching(view: Uint8Array, a: number, b: number): numbe
 /**
  * Tells whether the repetition can be flushed at the current position.
  *
+ * Flushing a repetition means emitting it into the compressed stream instead of emitting the
+ * current byte as a literal.
+ *
  * @param size The number of the bytes in the repetition.
  * @param distance How many bytes back the repetition starts.
  * @param remainingInputSize The number of the bytes that are not processed yet.
- * @returns False when it is not flushable, true when it is, and null when it is flushable but a
- * better repetition might be found.
+ * @returns False when it is not flushable, true when it is, and null when it is flushable but the
+ * caller should try a repetition that starts one byte later.
  */
 export function isRepetitionFlushable(size: number, distance: number, remainingInputSize: number): boolean | null {
   if (size === 0) {

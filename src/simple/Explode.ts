@@ -39,27 +39,39 @@ export class Explode {
    * The mask of the bits that describe the distance of a repetition.
    */
   dictionarySizeMask: number
+  /**
+   * The decoder table which maps an 8-bit prefix to a repetition length class.
+   */
   readonly lengthCodes: number[]
+  /**
+   * The decoder table which maps an 8-bit prefix to a repetition distance class.
+   */
   readonly distPosCodes: number[]
   /**
    * The dictionary size of the stream, it comes from the header.
    */
   dictionarySize: DictionarySize | 'unknown'
+  /**
+   * The number of bits in the ASCII literal character code for every literal byte.
+   */
   chBitsAsc: number[] = []
   /**
-   * The naming comes from stormlib, the 2C34 refers to the table's position in memory.
+   * The StormLib name comes from the table's position in its work structure. This table decodes
+   * ASCII literal codes that fit in the first eight bits; 0xff marks an escaped character.
    */
   asciiTable2C34: number[] = []
   /**
-   * The naming comes from stormlib, the 2D34 refers to the table's position in memory.
+   * StormLib's ASCII literal table for an escaped character whose marker was not followed by six
+   * zero bits.
    */
   asciiTable2D34: number[] = []
   /**
-   * The naming comes from stormlib, the 2E34 refers to the table's position in memory.
+   * StormLib's ASCII literal table for an escaped character whose marker was followed by six zero
+   * bits.
    */
   asciiTable2E34: number[] = []
   /**
-   * The naming comes from stormlib, the 2EB4 refers to the table's position in memory.
+   * StormLib's ASCII literal table for a literal whose first byte was zero.
    */
   asciiTable2EB4: number[] = []
 
@@ -196,7 +208,7 @@ export class Explode {
     let inputIndex = HEADER_SIZE_IN_BYTES
     let { bitBuffer, extraBits } = this
 
-    function wasteBits(numberOfBits: number): void {
+    function wasteBitsForBinary(numberOfBits: number): void {
       if (numberOfBits > extraBits && inputIndex >= input.length) {
         throw new AbortedError()
       }
@@ -214,22 +226,22 @@ export class Explode {
       extraBits = extraBits + 8 - numberOfBits
     }
 
-    function decodeNextLiteral(): number {
+    function decodeNextLiteralForBinary(): number {
       const lastBit = bitBuffer & 1
 
-      wasteBits(1)
+      wasteBitsForBinary(1)
 
       if (lastBit !== 0) {
         let lengthCode = lengthCodes[bitBuffer & 0xff]
 
-        wasteBits(LenBits[lengthCode])
+        wasteBitsForBinary(LenBits[lengthCode])
 
         const extraLengthBits = ExLenBits[lengthCode]
         if (extraLengthBits !== 0) {
           const extraLength = bitBuffer & ((1 << extraLengthBits) - 1)
 
           try {
-            wasteBits(extraLengthBits)
+            wasteBitsForBinary(extraLengthBits)
           } catch {
             if (lengthCode + extraLength !== 0x1_0e) {
               throw new AbortedError()
@@ -244,15 +256,15 @@ export class Explode {
 
       const lastByte = bitBuffer & 0xff
 
-      wasteBits(8)
+      wasteBitsForBinary(8)
 
       return lastByte
     }
 
-    function decodeDistance(repeatLength: number): number {
+    function decodeDistanceForBinary(repeatLength: number): number {
       const distPosCode = distPosCodes[bitBuffer & 0xff]
 
-      wasteBits(DistBits[distPosCode])
+      wasteBitsForBinary(DistBits[distPosCode])
 
       let distance: number
       let bitsToWaste: number
@@ -265,24 +277,24 @@ export class Explode {
         bitsToWaste = dictionarySizeBits
       }
 
-      wasteBits(bitsToWaste)
+      wasteBitsForBinary(bitsToWaste)
 
       return distance + 1
     }
 
-    let nextLiteral = decodeNextLiteral()
+    let nextLiteral = decodeNextLiteralForBinary()
 
     while (nextLiteral !== LITERAL_END_STREAM) {
       if (nextLiteral < 0x1_00) {
         output.appendByte(nextLiteral)
       } else {
         const repeatLength = nextLiteral - 0xfe
-        const distance = decodeDistance(repeatLength)
+        const distance = decodeDistanceForBinary(repeatLength)
 
         output.appendRepetition(distance, repeatLength)
       }
 
-      nextLiteral = decodeNextLiteral()
+      nextLiteral = decodeNextLiteralForBinary()
     }
   }
 

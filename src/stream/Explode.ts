@@ -44,27 +44,39 @@ export class Explode {
    * The mask of the bits that describe the distance of a repetition.
    */
   dictionarySizeMask: number
+  /**
+   * The decoder table which maps an 8-bit prefix to a repetition length class.
+   */
   readonly lengthCodes: number[]
+  /**
+   * The decoder table which maps an 8-bit prefix to a repetition distance class.
+   */
   readonly distPosCodes: number[]
   /**
    * The dictionary size of the stream, it comes from the header.
    */
   dictionarySize: DictionarySize | 'unknown'
+  /**
+   * The number of bits in the ASCII literal character code for every literal byte.
+   */
   chBitsAsc: number[] = []
   /**
-   * The naming comes from stormlib, the 2C34 refers to the table's position in memory.
+   * The StormLib name comes from the table's position in its work structure. This table decodes
+   * ASCII literal codes that fit in the first eight bits; 0xff marks an escaped character.
    */
   asciiTable2C34: number[] = []
   /**
-   * The naming comes from stormlib, the 2D34 refers to the table's position in memory.
+   * StormLib's ASCII literal table for an escaped character whose marker was not followed by six
+   * zero bits.
    */
   asciiTable2D34: number[] = []
   /**
-   * The naming comes from stormlib, the 2E34 refers to the table's position in memory.
+   * StormLib's ASCII literal table for an escaped character whose marker was followed by six zero
+   * bits.
    */
   asciiTable2E34: number[] = []
   /**
-   * The naming comes from stormlib, the 2EB4 refers to the table's position in memory.
+   * StormLib's ASCII literal table for a literal whose first byte was zero.
    */
   asciiTable2EB4: number[] = []
 

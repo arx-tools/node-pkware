@@ -11,7 +11,7 @@ import {
 } from '../constants.ts'
 import { getLowestNBitsOf, nBitsOfOnes, repeat } from '../functions.ts'
 import { asByteView } from '../common/byteView.ts'
-import { findRepetitions, rememberPosition } from '../common/matchFinder.ts'
+import { findRepetitions, rememberPosition, shouldDeferRepetition, type Repetition } from '../common/matchFinder.ts'
 import { GrowingOutputBuffer } from '../common/outputBuffer.ts'
 import { outputBits } from '../common/outputBits.ts'
 import { isRepetitionFlushable } from '../common/repetitions.ts'
@@ -58,10 +58,25 @@ export class Implode {
    */
   private inputBufferStartIndex: number
 
+  /**
+   * The mask of the low distance bits of the selected dictionary size.
+   */
   private dictionarySizeMask: number
+  /**
+   * The codewords of the 64 distance classes.
+   */
   private readonly distCodes: number[]
+  /**
+   * The number of bits in each distance class codeword.
+   */
   private readonly distBits: number[]
+  /**
+   * The number of bits in the code of each output symbol.
+   */
   private readonly nChBits: number[]
+  /**
+   * The codewords of each output symbol.
+   */
   private readonly nChCodes: number[]
 
   constructor(input: ArrayBufferLike | Uint8Array, compressionType: CompressionType, dictionarySize: DictionarySize) {
@@ -168,43 +183,36 @@ export class Implode {
     rememberPosition(this, this.inputBufferView, 1)
 
     while (this.inputBufferSize > this.inputBufferStartIndex) {
-      const { size, distance } = findRepetitions(this, this.inputBufferView, this.inputBufferStartIndex)
+      const repetition = findRepetitions(this, this.inputBufferView, this.inputBufferStartIndex)
 
-      const isFlushable = this.isRepetitionFlushable(size, distance)
-
-      if (isFlushable === false) {
-        const byte = this.inputBufferView[this.inputBufferStartIndex]
-        this.outputBits(this.nChBits[byte], this.nChCodes[byte])
-        this.inputBufferStartIndex = this.inputBufferStartIndex + 1
-      } else {
-        // TODO: the `byte` variables below shadow this one, they should have their own names when
-        // this method is touched (the @typescript-eslint/no-shadow rule is off for now)
-        const byte = size + 0xfe
-        this.outputBits(this.nChBits[byte], this.nChCodes[byte])
+      if (this.shouldUseRepetition(repetition, this.inputBufferView, this.inputBufferStartIndex)) {
+        const { size, distance } = repetition
+        const lengthByte = size + 0xfe
+        this.outputBits(this.nChBits[lengthByte], this.nChCodes[lengthByte])
 
         if (size === 2) {
-          const byte = distance >> 2
-          this.outputBits(this.distBits[byte], this.distCodes[byte])
+          const distanceByte = distance >> 2
+          this.outputBits(this.distBits[distanceByte], this.distCodes[distanceByte])
           this.outputBits(2, distance & 3)
         } else {
           switch (dictionarySize) {
             case 'small': {
-              const byte = distance >> 4
-              this.outputBits(this.distBits[byte], this.distCodes[byte])
+              const distanceByte = distance >> 4
+              this.outputBits(this.distBits[distanceByte], this.distCodes[distanceByte])
               this.outputBits(4, this.dictionarySizeMask & distance)
               break
             }
 
             case 'medium': {
-              const byte = distance >> 5
-              this.outputBits(this.distBits[byte], this.distCodes[byte])
+              const distanceByte = distance >> 5
+              this.outputBits(this.distBits[distanceByte], this.distCodes[distanceByte])
               this.outputBits(5, this.dictionarySizeMask & distance)
               break
             }
 
             case 'large': {
-              const byte = distance >> 6
-              this.outputBits(this.distBits[byte], this.distCodes[byte])
+              const distanceByte = distance >> 6
+              this.outputBits(this.distBits[distanceByte], this.distCodes[distanceByte])
               this.outputBits(6, this.dictionarySizeMask & distance)
               break
             }
@@ -220,6 +228,10 @@ export class Implode {
         }
 
         this.inputBufferStartIndex = this.inputBufferStartIndex + size
+      } else {
+        const literalByte = this.inputBufferView[this.inputBufferStartIndex]
+        this.outputBits(this.nChBits[literalByte], this.nChCodes[literalByte])
+        this.inputBufferStartIndex = this.inputBufferStartIndex + 1
       }
 
       let blockSizeInBytes: number
@@ -256,13 +268,30 @@ export class Implode {
   }
 
   /**
-   * Tells whether the repetition can be flushed at the current position.
+   * Tells whether the repetition at the current position should be emitted. A short repetition that
+   * could still be flushed is checked against a repetition that starts one byte later first.
    *
-   * @returns False when it is not flushable, true when it is, and null when it is flushable but a
-   * better repetition might be found.
+   * @param repetition The repetition found at the current position.
+   * @param view The bytes of the input.
+   * @param cursor The current position.
+   * @returns True when the repetition should be emitted, false when the current byte becomes a literal.
    */
-  private isRepetitionFlushable(size: number, distance: number): boolean | null {
-    return isRepetitionFlushable(size, distance, this.inputBufferSize - this.inputBufferStartIndex)
+  private shouldUseRepetition(repetition: Repetition, view: Uint8Array, cursor: number): boolean {
+    const isFlushable = isRepetitionFlushable(
+      repetition.size,
+      repetition.distance,
+      this.inputBufferSize - this.inputBufferStartIndex,
+    )
+
+    if (isFlushable === false) {
+      return false
+    }
+
+    if (isFlushable === null) {
+      return !shouldDeferRepetition(this, view, cursor, repetition)
+    }
+
+    return true
   }
 
   /**
