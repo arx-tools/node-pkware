@@ -13,7 +13,7 @@ import {
   LONGEST_ALLOWED_REPETITION,
 } from '../constants.ts'
 import { InvalidCompressionTypeError, InvalidDictionarySizeError } from '../errors.ts'
-import { findRepetitions } from '../common/matchFinder.ts'
+import { findRepetitions, rememberPosition } from '../common/matchFinder.ts'
 import { outputBits } from '../common/outputBits.ts'
 import { isRepetitionFlushable } from '../common/repetitions.ts'
 import { quotientAndRemainder, getLowestNBitsOf, nBitsOfOnes, repeat, toHex } from '../functions.ts'
@@ -24,17 +24,16 @@ import type { Config, Stats } from './types.ts'
 
 const BLOCK_SIZE_IN_BYTES = 0x8_00
 
-/**
- * TODO: make sure that we find the most recent one,
- * which in turn allows us to store backward length in less amount of bits
- * currently the code goes from the furthest point.
- */
 export class Implode {
   /**
    * The lookup table of the match finder: the key is the 16 bit combination of two bytes, the value is
    * the latest occurrence of it within the buffer.
    */
   lastOccurrences: Record<number, number> = {}
+  /**
+   * The previous occurrence of the same pair for every remembered position of the buffer.
+   */
+  previousOccurrences: number[] = []
   /**
    * The bytes of the compressed data, the shared encoder writes them through the `OutputBuffer`
    * interface.
@@ -57,6 +56,7 @@ export class Implode {
   private readonly distBits: number[]
   private startIndex: number
   private handledFirstTwoBytes: boolean
+  private initialPositionsRemembered: boolean
   private nChBits: number[]
   private nChCodes: number[]
 
@@ -83,6 +83,7 @@ export class Implode {
     this.distBits = structuredClone(DistBits)
     this.startIndex = 0
     this.handledFirstTwoBytes = false
+    this.initialPositionsRemembered = false
     this.outBits = 0
     this.nChBits = repeat(0, 0x3_06)
     this.nChCodes = repeat(0, 0x3_06)
@@ -177,8 +178,11 @@ export class Implode {
       // -------------------------------
       // work in progress
 
-      // eslint-disable-next-line prefer-const -- this might get overriden while searching for repetitions
-      let endOfLastMatch = 0 // used when searching for longer repetitions later
+      if (!this.initialPositionsRemembered && this.inputBuffer.size() > 2) {
+        rememberPosition(this, this.inputBuffer.read(0), 0)
+        rememberPosition(this, this.inputBuffer.read(0), 1)
+        this.initialPositionsRemembered = true
+      }
 
       while (this.startIndex < this.inputBuffer.size()) {
         // a repetition may reach into the data that has not arrived yet, and the size of the match would
@@ -188,39 +192,15 @@ export class Implode {
           break
         }
 
-        // eslint-disable-next-line prefer-const -- this might get overriden while searching for repetitions
-        let { size, distance } = findRepetitions(this, this.inputBuffer.read(0), this.startIndex)
+        const { size, distance } = findRepetitions(this, this.inputBuffer.read(0), this.startIndex)
 
-        // eslint-disable-next-line prefer-const -- this might get overriden while searching for repetitions
-        let isFlushable = this.isRepetitionFlushable(size, distance)
+        const isFlushable = this.isRepetitionFlushable(size, distance)
 
         if (isFlushable === false) {
           const byte = this.inputBuffer.readByte(this.startIndex)
           this.outputBits(this.nChBits[byte], this.nChCodes[byte])
           this.startIndex = this.startIndex + 1
         } else {
-          if (isFlushable === null) {
-            /*
-            // Try to find better repetition 1 byte later.
-            // stormlib/implode.c L517
-            let cursor = this.startIndex
-            let newSize = size
-            let newDistance = distance
-            let currentSize
-            let currentDistance
-            while (newSize <= currentSize && this.isRepetitionFlushable(newSize, newDistance)) {
-              currentSize = newSize
-              currentDistance = newDistance
-              cursor = cursor + 1
-              const reps = findRepetitions(this.inputBuffer.read(endOfLastMatch), endOfLastMatch, cursor)
-              newSize = reps.size
-              newDistance = reps.distance
-            }
-            size = newSize
-            distance = currentDistance
-            */
-          }
-
           const byte = size + 0xfe
           this.outputBits(this.nChBits[byte], this.nChCodes[byte])
           if (size === 2) {
@@ -233,27 +213,28 @@ export class Implode {
             this.outputBits(DICTIONARY_CODES[this.dictionarySize], this.dictionarySizeMask & distance)
           }
 
+          for (let position = this.startIndex + 1; position < this.startIndex + size; position++) {
+            rememberPosition(this, this.inputBuffer.read(0), position)
+          }
+
           this.startIndex = this.startIndex + size
         }
-
-        /*
-        this.inputBuffer.dropStart(endOfLastMatch)
-        this.startIndex -= endOfLastMatch
-        endOfLastMatch = 0
-        */
 
         if (this.dictionarySize === 'small' && this.startIndex >= 0x4_00) {
           this.inputBuffer.dropStart(0x4_00)
           this.startIndex = this.startIndex - 0x4_00
           this.lastOccurrences = {}
+          this.previousOccurrences = []
         } else if (this.dictionarySize === 'medium' && this.startIndex >= 0x8_00) {
           this.inputBuffer.dropStart(0x8_00)
           this.startIndex = this.startIndex - 0x8_00
           this.lastOccurrences = {}
+          this.previousOccurrences = []
         } else if (this.dictionarySize === 'large' && this.startIndex >= 0x10_00) {
           this.inputBuffer.dropStart(0x10_00)
           this.startIndex = this.startIndex - 0x10_00
           this.lastOccurrences = {}
+          this.previousOccurrences = []
         }
       }
 

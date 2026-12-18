@@ -105,6 +105,28 @@ void describe('simple/Implode', () => {
     assert.ok(Buffer.from(unpacked).equals(text), 'the ascii round trip should be lossless')
   })
 
+  void it('can compress repetitions that overlap themselves', () => {
+    const data = Buffer.alloc(0x1_00, 0x41)
+
+    const packed = new Implode(data, 'binary', 'large').getResult()
+    const unpacked = new Explode(packed).getResult()
+
+    assert.ok(Buffer.from(unpacked).equals(data), 'the overlapping repetition should survive the round trip')
+  })
+
+  void it('compresses the level11 llf to less than 520000 bytes', async () => {
+    const unpackedFile = await readArxFixture('level11/level11.llf.unpacked')
+
+    const packed = new Implode(unpackedFile, 'binary', 'large').getResult()
+    const unpacked = new Explode(packed).getResult()
+
+    assert.ok(
+      packed.byteLength < 520_000,
+      `the compressed level11 llf should be under 520000 bytes, got ${String(packed.byteLength)}`,
+    )
+    assert.ok(unpackedFile.equals(new Uint8Array(unpacked)), 'the compressed level11 llf should round trip')
+  })
+
   void it('can compress the same data consistently over and over again when called repeatedly', () => {
     const matches: boolean[] = []
 

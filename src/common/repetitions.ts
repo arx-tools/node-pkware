@@ -2,7 +2,11 @@ import { LONGEST_ALLOWED_REPETITION } from '../constants.ts'
 import { clamp } from '../functions.ts'
 
 /**
- * Counts the matching bytes at the two positions of the input, the function assumes a < b - 2.
+ * Counts the matching bytes at the two positions of the input.
+ *
+ * @remarks
+ * The repetition may overlap its source, so the match can be longer than the distance between the two
+ * positions. The comparison stops at the end of the input.
  *
  * @param view The bytes to compare in.
  * @param a The index of the first repetition.
@@ -10,7 +14,7 @@ import { clamp } from '../functions.ts'
  * @returns The number of the matching bytes, at least 2 and at most the longest allowed repetition.
  */
 export function getSizeOfMatching(view: Uint8Array, a: number, b: number): number {
-  const maxLength = clamp(b - a, 2, LONGEST_ALLOWED_REPETITION)
+  const maxLength = clamp(view.length - b, 2, LONGEST_ALLOWED_REPETITION)
 
   for (let i = 2; i <= maxLength; i++) {
     if (view[a + i] !== view[b + i]) {

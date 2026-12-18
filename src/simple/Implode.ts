@@ -11,7 +11,7 @@ import {
 } from '../constants.ts'
 import { getLowestNBitsOf, nBitsOfOnes, repeat } from '../functions.ts'
 import { asByteView } from '../common/byteView.ts'
-import { findRepetitions } from '../common/matchFinder.ts'
+import { findRepetitions, rememberPosition } from '../common/matchFinder.ts'
 import { GrowingOutputBuffer } from '../common/outputBuffer.ts'
 import { outputBits } from '../common/outputBits.ts'
 import { isRepetitionFlushable } from '../common/repetitions.ts'
@@ -27,6 +27,10 @@ export class Implode {
    * the latest occurrence of it within the buffer.
    */
   lastOccurrences: Record<number, number> = {}
+  /**
+   * The previous occurrence of the same pair for every remembered position of the buffer.
+   */
+  previousOccurrences: number[] = []
   /**
    * The bytes of the compressed data, the shared encoder writes them through the `OutputBuffer`
    * interface.
@@ -148,6 +152,7 @@ export class Implode {
 
   private processInput(dictionarySize: DictionarySize): void {
     this.lastOccurrences = {}
+    this.previousOccurrences = []
 
     if (this.inputBufferSize === 0) {
       return
@@ -159,6 +164,8 @@ export class Implode {
     }
 
     this.skipFirstTwoBytes()
+    rememberPosition(this, this.inputBufferView, 0)
+    rememberPosition(this, this.inputBufferView, 1)
 
     while (this.inputBufferSize > this.inputBufferStartIndex) {
       const { size, distance } = findRepetitions(this, this.inputBufferView, this.inputBufferStartIndex)
@@ -204,6 +211,14 @@ export class Implode {
           }
         }
 
+        for (
+          let position = this.inputBufferStartIndex + 1;
+          position < this.inputBufferStartIndex + size;
+          position = position + 1
+        ) {
+          rememberPosition(this, this.inputBufferView, position)
+        }
+
         this.inputBufferStartIndex = this.inputBufferStartIndex + size
       }
 
@@ -231,6 +246,7 @@ export class Implode {
         this.inputBufferSize = this.inputBufferSize - blockSizeInBytes
         this.inputBufferStartIndex = this.inputBufferStartIndex - blockSizeInBytes
         this.lastOccurrences = {}
+        this.previousOccurrences = []
       }
     }
   }
