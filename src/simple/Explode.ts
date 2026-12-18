@@ -1,10 +1,18 @@
+import { asByteView } from '../common/byteView.ts'
 import { generateAsciiTables, generateDecodeTables } from '../common/decodeTables.ts'
 import { decodeDistance, decodeNextLiteral, parseHeader, wasteBits } from '../common/explode.ts'
 import { FixedInputBuffer } from '../common/inputBuffer.ts'
 import { GrowingOutputBuffer } from '../common/outputBuffer.ts'
-import { DistBits, DistCode, LITERAL_END_STREAM, LenBits, LenCode } from '../constants.ts'
+import { DistBits, DistCode, ExLenBits, LITERAL_END_STREAM, LenBase, LenBits, LenCode } from '../constants.ts'
 import { AbortedError, InvalidCompressionTypeError, InvalidDictionarySizeError } from '../errors.ts'
 import type { CompressionType, DictionarySize } from '../types.ts'
+
+const HEADER_SIZE_IN_BYTES = 3
+/**
+ * The binary game streams commonly expand by around this factor. Starting the output buffer with
+ * some extra room avoids an immediate reallocation for the common case.
+ */
+const INITIAL_OUTPUT_SIZE_FACTOR = 2.25
 
 export class Explode {
   /**
@@ -56,6 +64,10 @@ export class Explode {
   asciiTable2EB4: number[] = []
 
   private readonly outputBuffer: GrowingOutputBuffer
+  /**
+   * The compressed input as a byte view, used by the specialized binary decoder.
+   */
+  private readonly inputView: Uint8Array
   private needMoreInput: boolean
 
   constructor(input: ArrayBufferLike | Uint8Array) {
@@ -66,8 +78,9 @@ export class Explode {
     this.distPosCodes = generateDecodeTables(DistCode, DistBits)
 
     this.inputBuffer = new FixedInputBuffer(input)
+    this.inputView = asByteView(input)
 
-    this.outputBuffer = new GrowingOutputBuffer(this.inputBuffer.size() * 2)
+    this.outputBuffer = new GrowingOutputBuffer(this.inputBuffer.size() * INITIAL_OUTPUT_SIZE_FACTOR)
 
     this.compressionType = 'unknown'
     this.dictionarySize = 'unknown'
@@ -82,7 +95,7 @@ export class Explode {
   }
 
   getResult(): ArrayBuffer {
-    return this.outputBuffer.getWrittenBytes().buffer as ArrayBuffer
+    return this.outputBuffer.takeArrayBuffer()
   }
 
   /**
@@ -141,6 +154,11 @@ export class Explode {
     this.needMoreInput = false
 
     try {
+      if (this.compressionType === 'binary') {
+        this.processBinaryInput()
+        return
+      }
+
       let nextLiteral = this.decodeNextLiteral()
 
       while (nextLiteral !== LITERAL_END_STREAM) {
@@ -158,6 +176,113 @@ export class Explode {
       }
     } catch {
       this.needMoreInput = true
+    }
+  }
+
+  /**
+   * Decompresses a binary stream with a bit reader specialized for the whole input.
+   *
+   * @throws `AbortedError` when the input ends in the middle of a symbol.
+   */
+  private processBinaryInput(): void {
+    const {
+      inputView: input,
+      outputBuffer: output,
+      lengthCodes,
+      distPosCodes,
+      dictionarySizeBits,
+      dictionarySizeMask,
+    } = this
+    let inputIndex = HEADER_SIZE_IN_BYTES
+    let { bitBuffer, extraBits } = this
+
+    function wasteBits(numberOfBits: number): void {
+      if (numberOfBits > extraBits && inputIndex >= input.length) {
+        throw new AbortedError()
+      }
+
+      if (numberOfBits <= extraBits) {
+        bitBuffer = bitBuffer >> numberOfBits
+        extraBits = extraBits - numberOfBits
+        return
+      }
+
+      const nextByte = input[inputIndex]
+
+      inputIndex = inputIndex + 1
+      bitBuffer = ((bitBuffer >> extraBits) | (nextByte << 8)) >> (numberOfBits - extraBits)
+      extraBits = extraBits + 8 - numberOfBits
+    }
+
+    function decodeNextLiteral(): number {
+      const lastBit = bitBuffer & 1
+
+      wasteBits(1)
+
+      if (lastBit !== 0) {
+        let lengthCode = lengthCodes[bitBuffer & 0xff]
+
+        wasteBits(LenBits[lengthCode])
+
+        const extraLengthBits = ExLenBits[lengthCode]
+        if (extraLengthBits !== 0) {
+          const extraLength = bitBuffer & ((1 << extraLengthBits) - 1)
+
+          try {
+            wasteBits(extraLengthBits)
+          } catch {
+            if (lengthCode + extraLength !== 0x1_0e) {
+              throw new AbortedError()
+            }
+          }
+
+          lengthCode = LenBase[lengthCode] + extraLength
+        }
+
+        return lengthCode + 0x1_00
+      }
+
+      const lastByte = bitBuffer & 0xff
+
+      wasteBits(8)
+
+      return lastByte
+    }
+
+    function decodeDistance(repeatLength: number): number {
+      const distPosCode = distPosCodes[bitBuffer & 0xff]
+
+      wasteBits(DistBits[distPosCode])
+
+      let distance: number
+      let bitsToWaste: number
+
+      if (repeatLength === 2) {
+        distance = (distPosCode << 2) | (bitBuffer & 3)
+        bitsToWaste = 2
+      } else {
+        distance = (distPosCode << dictionarySizeBits) | (bitBuffer & dictionarySizeMask)
+        bitsToWaste = dictionarySizeBits
+      }
+
+      wasteBits(bitsToWaste)
+
+      return distance + 1
+    }
+
+    let nextLiteral = decodeNextLiteral()
+
+    while (nextLiteral !== LITERAL_END_STREAM) {
+      if (nextLiteral < 0x1_00) {
+        output.appendByte(nextLiteral)
+      } else {
+        const repeatLength = nextLiteral - 0xfe
+        const distance = decodeDistance(repeatLength)
+
+        output.appendRepetition(distance, repeatLength)
+      }
+
+      nextLiteral = decodeNextLiteral()
     }
   }
 

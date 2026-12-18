@@ -110,6 +110,23 @@ export class GrowingOutputBuffer implements OutputBuffer {
   }
 
   /**
+   * Returns the written bytes as an ArrayBuffer and detaches the internal buffer.
+   *
+   * @returns The bytes that are written so far.
+   */
+  takeArrayBuffer(): ArrayBuffer {
+    const buffer = this.bytes.buffer as ArrayBuffer & {
+      transferToFixedLength?: (length: number) => ArrayBuffer
+    }
+
+    if (typeof buffer.transferToFixedLength === 'function') {
+      return buffer.transferToFixedLength(this.length)
+    }
+
+    return this.getWrittenBytes().buffer as ArrayBuffer
+  }
+
+  /**
    * Turns the offset into an index, a negative offset counts back from the written data.
    *
    * @param offset The offset to resolve.

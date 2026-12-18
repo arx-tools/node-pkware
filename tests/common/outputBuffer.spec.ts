@@ -61,6 +61,16 @@ void describe('common/GrowingOutputBuffer', () => {
     )
   })
 
+  void it('takes the written bytes as an array buffer', () => {
+    const buffer = new GrowingOutputBuffer()
+
+    buffer.appendByte(0x61)
+    buffer.appendByte(0x62)
+    buffer.appendByte(0x63)
+
+    assert.deepEqual(Buffer.from(buffer.takeArrayBuffer()), Buffer.from('abc'))
+  })
+
   void it('refuses a repetition distance outside the written data', () => {
     const buffer = new GrowingOutputBuffer()
 
