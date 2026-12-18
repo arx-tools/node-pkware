@@ -13,13 +13,14 @@ import {
 } from '../stream/stream.ts'
 import type { Config } from '../stream/types.ts'
 import type { CompressionType, DictionarySize } from '../types.ts'
-import { getPackageVersion, parseNumberString, getInputStream, getOutputStream } from './helpers.ts'
+import { getPackageVersion, parseNumberString, getInputStream, getOutputStream, showHelp } from './helpers.ts'
 
 type AppArgs = {
   _: string[]
   output?: string
   offset?: string
   version: boolean
+  help: boolean
   binary: boolean
   ascii: boolean
   'drop-before-offset': boolean
@@ -28,6 +29,7 @@ type AppArgs = {
   medium: boolean
   large: boolean
   v: boolean
+  h: boolean
   b: boolean
   a: boolean
   s: boolean
@@ -35,16 +37,25 @@ type AppArgs = {
   l: boolean
 }
 
+const unknownOptions: string[] = []
 const args: AppArgs = minimist(process.argv.slice(2), {
   string: ['output', 'offset'],
-  boolean: ['version', 'ascii', 'binary', 'small', 'medium', 'large', 'drop-before-offset', 'verbose'],
+  boolean: ['version', 'help', 'ascii', 'binary', 'small', 'medium', 'large', 'drop-before-offset', 'verbose'],
   alias: {
     v: 'version',
+    h: 'help',
     a: 'ascii',
     b: 'binary',
     s: 'small',
     m: 'medium',
     l: 'large',
+  },
+  unknown: (argument) => {
+    if (argument.startsWith('-')) {
+      unknownOptions.push(argument)
+    }
+
+    return true
   },
 })
 
@@ -74,6 +85,11 @@ async function compress(
   })
 }
 
+if (args.help) {
+  showHelp('implode')
+  process.exit(0)
+}
+
 if (args.version) {
   const version = await getPackageVersion()
   console.log(`node-pkware - version ${version}`)
@@ -83,6 +99,14 @@ if (args.version) {
 let input: NodeJS.ReadableStream
 let output: NodeJS.WritableStream
 try {
+  if (unknownOptions.length > 0) {
+    throw new Error(`unknown option(s): ${unknownOptions.join(', ')}`)
+  }
+
+  if (args._.length > 1) {
+    throw new Error('only one input file can be specified')
+  }
+
   if (!args.ascii && !args.binary) {
     throw new Error('compression type missing, expected either --ascii or --binary')
   }

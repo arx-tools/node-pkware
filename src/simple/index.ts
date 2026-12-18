@@ -10,7 +10,7 @@ export function explode(input: ArrayBufferLike): ArrayBuffer {
 export function implode(
   input: ArrayBufferLike,
   compressionType: CompressionType,
-  dictionarySize: DictionarySize,
+  dictionarySize: DictionarySize = 'large',
 ): ArrayBuffer {
   const instance = new Implode(input, compressionType, dictionarySize)
   return instance.getResult()

@@ -77,3 +77,37 @@ export function getOutputStream(filename?: string): NodeJS.WritableStream {
 
   return fs.createWriteStream(filename)
 }
+
+/**
+ * Prints the command line help of one of the codec commands.
+ *
+ * @param command The command to describe.
+ */
+export function showHelp(command: 'explode' | 'implode'): void {
+  let compressionOptions = ''
+  let description = 'Decompress a pkware stream.'
+
+  if (command === 'implode') {
+    compressionOptions = `  -a, --ascii             Compress as ASCII text
+  -b, --binary            Compress as binary data
+  -s, --small             Use the 1 KiB dictionary
+  -m, --medium            Use the 2 KiB dictionary
+  -l, --large             Use the 4 KiB dictionary
+`
+    description =
+      'Compress a pkware stream. Exactly one of --ascii or --binary and one of --small, --medium or --large is required.'
+  }
+
+  console.log(`Usage: ${command} [options] [input]
+
+${description} Reads standard input when no input file is given and writes standard output when no output file is given.
+
+Options:
+${compressionOptions}  -h, --help              Show this help and exit
+  -v, --version           Show the version and exit
+      --output <file>     Write to a file instead of standard output
+      --offset <number>   Start at a byte offset (decimal or 0x hex)
+      --drop-before-offset
+                          Drop the bytes before the offset instead of keeping them
+      --verbose           Print progress information`)
+}

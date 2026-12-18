@@ -90,6 +90,20 @@ void describe('stream/Implode', () => {
     )
   })
 
+  void it('produces the same bytes as the simple implementation with all dictionary sizes', async () => {
+    const unpackedFile = await readArxFixture('level8/level8.llf.unpacked')
+    const matches: boolean[] = []
+
+    for (const dictionarySize of ['small', 'medium', 'large'] as const) {
+      const streamCompressed = await runStream(implode('binary', dictionarySize), unpackedFile, 0x4_00)
+      const simpleCompressed = new SimpleImplode(unpackedFile, 'binary', dictionarySize).getResult()
+
+      matches.push(Buffer.from(streamCompressed).equals(Buffer.from(simpleCompressed)))
+    }
+
+    assert.deepEqual(matches, [true, true, true], 'every dictionary size should match the simple encoder')
+  })
+
   // the ascii (text) compression is not used by arx-fatalis, so the fixture comes from another tool
   void it('produces the same ascii bytes as the simple implementation', async () => {
     const text = await readDecoderFixture('large.unpacked')

@@ -5,6 +5,7 @@ import {
   ChBitsAsc,
   ChCodeAsc,
   DICTIONARY_CODES,
+  DICTIONARY_SIZES,
   DistBits,
   DistCode,
   ExLenBits,
@@ -13,7 +14,14 @@ import {
   LONGEST_ALLOWED_REPETITION,
 } from '../constants.ts'
 import { InvalidCompressionTypeError, InvalidDictionarySizeError } from '../errors.ts'
-import { findRepetitions, rememberPosition, shouldDeferRepetition, type Repetition } from '../common/matchFinder.ts'
+import {
+  findRepetitions,
+  initializeMatchFinder,
+  rememberPosition,
+  resetMatchFinderState,
+  shouldDeferRepetition,
+  type Repetition,
+} from '../common/matchFinder.ts'
 import { outputBits } from '../common/outputBits.ts'
 import { isRepetitionFlushable } from '../common/repetitions.ts'
 import { quotientAndRemainder, getLowestNBitsOf, nBitsOfOnes, repeat, toHex } from '../functions.ts'
@@ -29,11 +37,15 @@ export class Implode {
    * The lookup table of the match finder: the key is the 16 bit combination of two bytes, the value is
    * the latest occurrence of it within the buffer.
    */
-  lastOccurrences: Record<number, number> = {}
+  lastOccurrences: Int32Array = new Int32Array(0)
   /**
    * The previous occurrence of the same pair for every remembered position of the buffer.
    */
-  previousOccurrences: number[] = []
+  previousOccurrences: Int32Array = new Int32Array(0)
+  /**
+   * The pair keys that the match finder set since the last reset.
+   */
+  lastOccurrenceKeys: number[] = []
   /**
    * The bytes of the compressed data, the shared encoder writes them through the `OutputBuffer`
    * interface.
@@ -84,6 +96,8 @@ export class Implode {
     if (!Object.hasOwn(DICTIONARY_CODES, dictionarySize)) {
       throw new InvalidDictionarySizeError()
     }
+
+    initializeMatchFinder(this, DICTIONARY_SIZES[dictionarySize])
 
     this.verbose = config?.verbose ?? false
     this.isFirstChunk = true
@@ -235,21 +249,12 @@ export class Implode {
           this.startIndex = this.startIndex + 1
         }
 
-        if (this.dictionarySize === 'small' && this.startIndex >= 0x4_00) {
-          this.inputBuffer.dropStart(0x4_00)
-          this.startIndex = this.startIndex - 0x4_00
-          this.lastOccurrences = {}
-          this.previousOccurrences = []
-        } else if (this.dictionarySize === 'medium' && this.startIndex >= 0x8_00) {
-          this.inputBuffer.dropStart(0x8_00)
-          this.startIndex = this.startIndex - 0x8_00
-          this.lastOccurrences = {}
-          this.previousOccurrences = []
-        } else if (this.dictionarySize === 'large' && this.startIndex >= 0x10_00) {
-          this.inputBuffer.dropStart(0x10_00)
-          this.startIndex = this.startIndex - 0x10_00
-          this.lastOccurrences = {}
-          this.previousOccurrences = []
+        const blockSizeInBytes = DICTIONARY_SIZES[this.dictionarySize]
+
+        if (this.startIndex >= blockSizeInBytes) {
+          this.inputBuffer.dropStart(blockSizeInBytes)
+          this.startIndex = this.startIndex - blockSizeInBytes
+          resetMatchFinderState(this)
         }
       }
 

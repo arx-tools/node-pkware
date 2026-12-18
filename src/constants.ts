@@ -146,3 +146,12 @@ export const DICTIONARY_CODES: Record<DictionarySize, number> = {
   medium: 5,
   large: 6,
 }
+
+/**
+ * The dictionary sizes in bytes.
+ */
+export const DICTIONARY_SIZES: Record<DictionarySize, number> = {
+  small: 0x4_00,
+  medium: 0x8_00,
+  large: 0x10_00,
+}

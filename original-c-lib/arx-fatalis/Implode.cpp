@@ -442,6 +442,11 @@ ImplodeResult implode(pkstream * pStr) {
 	return IMPLODE_SUCCESS;
 }
 
+/*
+ * NOTE: The trailing memcpy in this helper is a test hook from the original Arx code: it replaces
+ * the compressed bytes with the input and reports the input size as the output size. The actual
+ * reference encoder is implode(pkstream *), and node-pkware does not use implodeAlloc.
+ */
 char * implodeAlloc(const char * buf, size_t inSize, size_t & outSize) {
 	
 	pkstream strm;

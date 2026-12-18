@@ -52,6 +52,8 @@ For implode `<dictionary size>` can either be `--small`, `--medium` or `--large`
 
 Calling either explode or implode with only the `-v` or `--version` flag will display the package's version
 
+Calling either explode or implode with the `-h` or `--help` flag displays the available options
+
 ## Examples
 
 `explode test/files/fast.fts --output=C:/fast.fts.decompressed --offset=1816`
@@ -146,7 +148,8 @@ There are 3 APIs: "node-pkware/wasm", "node-pkware/simple" and "node-pkware/stre
 The "wasm" API provides `explode` and `implode`, with `decompress` and `compress` aliases, and the same
 synchronous signatures as the "simple" API. It is faster for both decompression and compression.
 The "simple" API is recommended when a JavaScript-only implementation is needed; it is much more
-performant than the "stream" API.
+performant than the "stream" API. The simple and wasm `implode` functions default to the `large`
+dictionary when the dictionary size argument is omitted.
 
 #### Compressing ArrayBuffer with the "simple" API (works in browser too)
 

@@ -3,6 +3,7 @@ import {
   ChBitsAsc,
   ChCodeAsc,
   DICTIONARY_CODES,
+  DICTIONARY_SIZES,
   DistBits,
   DistCode,
   ExLenBits,
@@ -11,10 +12,18 @@ import {
 } from '../constants.ts'
 import { getLowestNBitsOf, nBitsOfOnes, repeat } from '../functions.ts'
 import { asByteView } from '../common/byteView.ts'
-import { findRepetitions, rememberPosition, shouldDeferRepetition, type Repetition } from '../common/matchFinder.ts'
+import {
+  findRepetitions,
+  initializeMatchFinder,
+  rememberPosition,
+  resetMatchFinderState,
+  shouldDeferRepetition,
+  type Repetition,
+} from '../common/matchFinder.ts'
 import { GrowingOutputBuffer } from '../common/outputBuffer.ts'
 import { outputBits } from '../common/outputBits.ts'
 import { isRepetitionFlushable } from '../common/repetitions.ts'
+import { InvalidCompressionTypeError, InvalidDictionarySizeError } from '../errors.ts'
 import type { CompressionType, DictionarySize } from '../types.ts'
 
 const HEADER_SIZE_IN_BYTES = 3
@@ -26,11 +35,15 @@ export class Implode {
    * The lookup table of the match finder: the key is the 16 bit combination of two bytes, the value is
    * the latest occurrence of it within the buffer.
    */
-  lastOccurrences: Record<number, number> = {}
+  lastOccurrences: Int32Array = new Int32Array(0)
   /**
    * The previous occurrence of the same pair for every remembered position of the buffer.
    */
-  previousOccurrences: number[] = []
+  previousOccurrences: Int32Array = new Int32Array(0)
+  /**
+   * The pair keys that the match finder set since the last reset.
+   */
+  lastOccurrenceKeys: number[] = []
   /**
    * The bytes of the compressed data, the shared encoder writes them through the `OutputBuffer`
    * interface.
@@ -80,6 +93,16 @@ export class Implode {
   private readonly nChCodes: number[]
 
   constructor(input: ArrayBufferLike | Uint8Array, compressionType: CompressionType, dictionarySize: DictionarySize) {
+    if (!Object.hasOwn(COMPRESSION_CODES, compressionType)) {
+      throw new InvalidCompressionTypeError()
+    }
+
+    if (!Object.hasOwn(DICTIONARY_CODES, dictionarySize)) {
+      throw new InvalidDictionarySizeError()
+    }
+
+    initializeMatchFinder(this, DICTIONARY_SIZES[dictionarySize])
+
     this.dictionarySizeMask = 0
     this.distCodes = structuredClone(DistCode)
     this.distBits = structuredClone(DistBits)
@@ -166,8 +189,7 @@ export class Implode {
   }
 
   private processInput(dictionarySize: DictionarySize): void {
-    this.lastOccurrences = {}
-    this.previousOccurrences = []
+    const blockSizeInBytes = DICTIONARY_SIZES[dictionarySize]
 
     if (this.inputBufferSize === 0) {
       return
@@ -234,31 +256,12 @@ export class Implode {
         this.inputBufferStartIndex = this.inputBufferStartIndex + 1
       }
 
-      let blockSizeInBytes: number
-      switch (dictionarySize) {
-        case 'small': {
-          blockSizeInBytes = 0x4_00
-          break
-        }
-
-        case 'medium': {
-          blockSizeInBytes = 0x8_00
-          break
-        }
-
-        case 'large': {
-          blockSizeInBytes = 0x10_00
-          break
-        }
-      }
-
       if (this.inputBufferStartIndex >= blockSizeInBytes) {
         this.inputBuffer = this.inputBuffer.slice(blockSizeInBytes)
         this.inputBufferView = asByteView(this.inputBuffer)
         this.inputBufferSize = this.inputBufferSize - blockSizeInBytes
         this.inputBufferStartIndex = this.inputBufferStartIndex - blockSizeInBytes
-        this.lastOccurrences = {}
-        this.previousOccurrences = []
+        resetMatchFinderState(this)
       }
     }
   }

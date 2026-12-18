@@ -12,23 +12,34 @@ import {
   type StreamHandler,
 } from '../stream/stream.ts'
 import type { Config } from '../stream/types.ts'
-import { getPackageVersion, parseNumberString, getInputStream, getOutputStream } from './helpers.ts'
+import { getPackageVersion, parseNumberString, getInputStream, getOutputStream, showHelp } from './helpers.ts'
 
 type AppArgs = {
   _: string[]
   output?: string
   offset?: string
   version: boolean
+  help: boolean
   'drop-before-offset': boolean
   verbose: boolean
   v: boolean
+  h: boolean
 }
 
+const unknownOptions: string[] = []
 const args: AppArgs = minimist(process.argv.slice(2), {
   string: ['output', 'offset'],
-  boolean: ['version', 'drop-before-offset', 'verbose'],
+  boolean: ['version', 'help', 'drop-before-offset', 'verbose'],
   alias: {
     v: 'version',
+    h: 'help',
+  },
+  unknown: (argument) => {
+    if (argument.startsWith('-')) {
+      unknownOptions.push(argument)
+    }
+
+    return true
   },
 })
 
@@ -56,6 +67,11 @@ async function decompress(
   })
 }
 
+if (args.help) {
+  showHelp('explode')
+  process.exit(0)
+}
+
 if (args.version) {
   const version = await getPackageVersion()
   console.log(`node-pkware - version ${version}`)
@@ -65,6 +81,14 @@ if (args.version) {
 let input: NodeJS.ReadableStream
 let output: NodeJS.WritableStream
 try {
+  if (unknownOptions.length > 0) {
+    throw new Error(`unknown option(s): ${unknownOptions.join(', ')}`)
+  }
+
+  if (args._.length > 1) {
+    throw new Error('only one input file can be specified')
+  }
+
   input = await getInputStream(args._[0])
   output = getOutputStream(args.output)
 } catch (error: unknown) {

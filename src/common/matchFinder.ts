@@ -3,12 +3,23 @@ import { getSizeOfMatching } from './repetitions.ts'
 
 /**
  * The state of the match finder: the latest position of every 16 bit pair and the chain of the
- * earlier positions of the same pair. The caller resets it when it drops the processed part of the
- * input.
+ * earlier positions of the same pair. The state uses typed arrays because every input position
+ * touches both tables, so plain objects and arrays are noticeably slower here. The caller resets
+ * the state when it drops the processed part of the input.
  */
 export type MatchFinderState = {
-  lastOccurrences: Record<number, number>
-  previousOccurrences: number[]
+  /**
+   * The latest position of each 16 bit pair, or -1 when the pair was not seen yet.
+   */
+  lastOccurrences: Int32Array
+  /**
+   * The previous occurrence of the same pair for each remembered position.
+   */
+  previousOccurrences: Int32Array
+  /**
+   * The pair keys that were set since the last reset; reset only has to clear these entries.
+   */
+  lastOccurrenceKeys: number[]
 }
 
 /**
@@ -32,6 +43,11 @@ const MAXIMUM_CANDIDATES = 0x1_00
 const MAXIMUM_DISTANCE_FOR_DEFERRED_REPETITION = 0x80
 
 /**
+ * The number of the possible 16 bit byte pairs.
+ */
+const LAST_OCCURRENCE_COUNT = 0x1_00_00
+
+/**
  * Reads the 16 bit value at the given position of the input.
  *
  * @param view The bytes of the input.
@@ -43,6 +59,31 @@ function readUint16(view: Uint8Array, at: number): number {
   const lowByte = view[at + 1]
 
   return (highByte << 8) | lowByte
+}
+
+/**
+ * Initializes the match finder for one compression run.
+ *
+ * @param state The mutable match finder state to populate.
+ * @param windowSize The dictionary size that bounds how far back a repetition may reach.
+ */
+export function initializeMatchFinder(state: MatchFinderState, windowSize: number): void {
+  state.lastOccurrences = new Int32Array(LAST_OCCURRENCE_COUNT).fill(-1)
+  state.previousOccurrences = new Int32Array(windowSize + LONGEST_ALLOWED_REPETITION + 2)
+  state.lastOccurrenceKeys = []
+}
+
+/**
+ * Clears the match finder state without reallocating the typed arrays.
+ *
+ * @param state The match finder state whose lookup table should be cleared.
+ */
+export function resetMatchFinderState(state: MatchFinderState): void {
+  for (const key of state.lastOccurrenceKeys) {
+    state.lastOccurrences[key] = -1
+  }
+
+  state.lastOccurrenceKeys = []
 }
 
 /**
@@ -58,8 +99,14 @@ export function rememberPosition(state: MatchFinderState, view: Uint8Array, posi
   }
 
   const needle = readUint16(view, position)
+  const previous = state.lastOccurrences[needle]
 
-  state.previousOccurrences[position] = state.lastOccurrences[needle] ?? -1
+  state.previousOccurrences[position] = previous
+
+  if (previous === -1) {
+    state.lastOccurrenceKeys.push(needle)
+  }
+
   state.lastOccurrences[needle] = position
 }
 
@@ -80,7 +127,7 @@ function searchRepetitions(state: MatchFinderState, view: Uint8Array, cursor: nu
   }
 
   const needle = readUint16(view, cursor)
-  let matchedAt = state.lastOccurrences[needle] ?? -1
+  let matchedAt = state.lastOccurrences[needle]
   let bestSize = 0
   let bestDistance = 0
   let searched = 0
@@ -98,7 +145,7 @@ function searchRepetitions(state: MatchFinderState, view: Uint8Array, cursor: nu
       break
     }
 
-    matchedAt = state.previousOccurrences[matchedAt] ?? -1
+    matchedAt = state.previousOccurrences[matchedAt]
     searched = searched + 1
   }
 

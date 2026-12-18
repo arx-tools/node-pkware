@@ -123,6 +123,14 @@ void describe('wasm/Implode', () => {
     assert.equal(compress, implode)
   })
 
+  void it('uses the large dictionary when none is specified', () => {
+    const data = Buffer.from('The quick brown fox jumps over the lazy dog. '.repeat(40))
+    const implicit = Buffer.from(implode(data, 'binary'))
+    const explicit = Buffer.from(implode(data, 'binary', 'large'))
+
+    assert.ok(implicit.equals(explicit), 'the omitted dictionary should default to large')
+  })
+
   void it('rejects unknown compression options', () => {
     const data = new Uint8Array([0x61, 0x62, 0x63])
 

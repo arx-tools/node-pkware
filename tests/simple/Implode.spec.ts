@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { before, describe, it } from 'node:test'
+import { InvalidCompressionTypeError, InvalidDictionarySizeError } from '../../src/errors.ts'
 import { Explode } from '../../src/simple/Explode.ts'
 import { Implode } from '../../src/simple/Implode.ts'
+import { implode as simpleImplode } from '../../src/simple/index.ts'
+import type { CompressionType, DictionarySize } from '../../src/types.ts'
 import { assertTestFilesFolderExists, measure, readArxFixture, readDecoderFixture } from '../helpers.ts'
 
 /**
@@ -47,6 +50,20 @@ void describe('simple/Implode', () => {
     const unpacked = explode.getResult()
 
     assert.ok(unpackedFile.equals(new Uint8Array(unpacked)), 'the compressed and decompressed data should match')
+  })
+
+  void it('can compress with all dictionary sizes', async () => {
+    const unpackedFile = await readArxFixture('level8/level8.llf.unpacked')
+    const matches: boolean[] = []
+
+    for (const dictionarySize of ['small', 'medium', 'large'] as const) {
+      const packed = new Implode(unpackedFile, 'binary', dictionarySize).getResult()
+      const unpacked = new Explode(packed).getResult()
+
+      matches.push(unpackedFile.equals(new Uint8Array(unpacked)))
+    }
+
+    assert.deepEqual(matches, [true, true, true], 'every dictionary size should round trip')
   })
 
   void it('makes the file smaller and actually compress the data, not just encode it', async () => {
@@ -143,5 +160,24 @@ void describe('simple/Implode', () => {
     }
 
     assert.deepEqual(matches, [true, true, true, true], 'every repeated round trip should be stable')
+  })
+
+  void it('uses the large dictionary when none is specified', () => {
+    const input = Uint8Array.from(Buffer.from('The quick brown fox jumps over the lazy dog. '.repeat(40))).buffer
+    const implicit = Buffer.from(simpleImplode(input, 'binary'))
+    const explicit = Buffer.from(simpleImplode(input, 'binary', 'large'))
+
+    assert.ok(implicit.equals(explicit), 'the omitted dictionary should default to large')
+  })
+
+  void it('rejects unknown compression options', () => {
+    const input = new Uint8Array([0x61, 0x62, 0x63]).buffer
+
+    assert.throws(() => {
+      simpleImplode(input, 'unknown' as CompressionType)
+    }, InvalidCompressionTypeError)
+    assert.throws(() => {
+      simpleImplode(input, 'binary', 'unknown' as DictionarySize)
+    }, InvalidDictionarySizeError)
   })
 })

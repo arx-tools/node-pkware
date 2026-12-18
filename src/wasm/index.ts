@@ -239,7 +239,7 @@ export function explode(input: ArrayBufferLike | Uint8Array): ArrayBuffer {
  *
  * @param input The uncompressed bytes.
  * @param compressionType The compression mode used for the compressed stream.
- * @param dictionarySize The dictionary size used while compressing.
+ * @param dictionarySize The dictionary size used while compressing, `large` by default.
  * @returns The compressed bytes.
  * @throws `AbortedError` when the input is malformed.
  * @throws `InvalidCompressionTypeError` when the compression type is not a known value.
@@ -248,7 +248,7 @@ export function explode(input: ArrayBufferLike | Uint8Array): ArrayBuffer {
 export function implode(
   input: ArrayBufferLike | Uint8Array,
   compressionType: CompressionType,
-  dictionarySize: DictionarySize,
+  dictionarySize: DictionarySize = 'large',
 ): ArrayBuffer {
   const typeCode = compressionTypeCode(compressionType)
   const dictionarySizeValue = dictionarySizeInBytes(dictionarySize)
